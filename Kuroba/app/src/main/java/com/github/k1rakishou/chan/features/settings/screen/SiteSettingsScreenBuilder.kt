@@ -70,7 +70,7 @@ class SiteSettingsScreenBuilder(
     ) {
       addSetting(
         SettingUiElement.Link(
-          composeKey = "setup_boards",
+          composeKey = "setup_boards_${siteDescriptor.siteName}",
           title = { appResources.string(R.string.site_settings_general_settings_setup_boards) },
           description = {
             val isCatalogCompositionSite = siteManager.bySiteDescriptorAndActive(siteDescriptor)
@@ -206,7 +206,7 @@ class SiteSettingsScreenBuilder(
     ) {
       addSetting(
         SettingUiElement.Link(
-          composeKey = "login",
+          composeKey = "login_${site.descriptor.siteName}",
           title = { appResources.string(R.string.site_settings_authentication_passcode_login) },
           description = {
             buildString {
