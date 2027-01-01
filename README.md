@@ -80,6 +80,7 @@ KurobaEx is a fast Android app for browsing imageboards, such as 4chan and 8chan
 
 ##### Currently supported sites
 - 4Chan
+- 5chan (experimental)
 - Dvach
 - 8Kun (thanks to @jirn073-76)
 - Lainchan

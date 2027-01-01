@@ -2,6 +2,9 @@ package com.github.k1rakishou.chan.ui.cell
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import com.github.k1rakishou.chan.R
@@ -10,6 +13,7 @@ import com.github.k1rakishou.chan.core.image.ImageLoaderDeprecated
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils
 import com.github.k1rakishou.chan.utils.AppModuleAndroidUtils.dp
 import com.github.k1rakishou.chan.utils.MediaUtils
+import com.github.k1rakishou.model.data.post.LocalPostIcon
 import dagger.Lazy
 import okhttp3.HttpUrl
 import java.io.IOException
@@ -36,6 +40,26 @@ class PostIconsHttpIcon(
     cancel()
 
     val actualSize = size.coerceIn(MIN_SIZE_PX, MIN_SIZE_PX * 2)
+
+    if (LocalPostIcon.isLocal(url)) {
+      val symbol = LocalPostIcon.symbol(url)
+      if (symbol == null) {
+        _isInErrorState = true
+        _drawable = errorIcon
+      } else {
+        val bitmap = Bitmap.createBitmap(actualSize, actualSize, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          textAlign = Paint.Align.CENTER
+          textSize = actualSize * 0.8f
+        }
+        val baseline = actualSize / 2f - (paint.ascent() + paint.descent()) / 2f
+        Canvas(bitmap).drawText(symbol, actualSize / 2f, baseline, paint)
+        _drawable = BitmapDrawable(context.resources, bitmap)
+        _isInErrorState = false
+      }
+      postIcons.invalidate()
+      return
+    }
 
     _requestDisposable = imageLoaderDeprecated.get().loadFromNetwork(
       context = context,

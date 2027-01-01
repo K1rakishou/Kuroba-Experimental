@@ -3,6 +3,7 @@ package com.github.k1rakishou.chan.core.repository
 import com.github.k1rakishou.chan.core.manager.BoardManager
 import com.github.k1rakishou.chan.core.manager.SiteManager
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4SiteSettings
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanFlags
 import com.github.k1rakishou.chan.core.usecase.LoadBoardFlagsUseCase
 import com.github.k1rakishou.core_logger.Logger
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
@@ -19,6 +20,7 @@ class BoardFlagInfoRepository(
   private val alreadyCheckedBoards = ConcurrentHashMap<BoardDescriptor, Unit>(64)
 
   suspend fun getFlagInfoList(boardDescriptor: BoardDescriptor): List<LoadBoardFlagsUseCase.FlagInfo> {
+    if (boardDescriptor.siteDescriptor.siteName == "5chan") return FiveChanFlags.options(boardDescriptor.boardCode)
     if (cachedFlagInfoMap[boardDescriptor].isNullOrEmpty() && !alreadyCheckedBoards.contains(boardDescriptor)) {
       boardManager.awaitUntilInitialized()
 
@@ -77,6 +79,7 @@ class BoardFlagInfoRepository(
   }
 
   fun getLastUsedFlagKey(boardDescriptor: BoardDescriptor): String? {
+    if (boardDescriptor.siteDescriptor.siteName == "5chan") return FiveChanFlags.selected(boardDescriptor.boardCode)?.flagKey
     val lastUsedCountryFlagPerBoardSetting = siteManager.bySiteDescriptorAndActive(boardDescriptor.siteDescriptor)
       ?.siteSettingsOrNull(Chan4SiteSettings::class.java)
       ?.lastUsedFlagPerBoard
@@ -89,6 +92,7 @@ class BoardFlagInfoRepository(
   }
 
   fun getLastUsedFlagInfo(boardDescriptor: BoardDescriptor): LoadBoardFlagsUseCase.FlagInfo? {
+    if (boardDescriptor.siteDescriptor.siteName == "5chan") return FiveChanFlags.selected(boardDescriptor.boardCode)
     val lastUsedCountryFlagPerBoardSetting = siteManager.bySiteDescriptorAndActive(boardDescriptor.siteDescriptor)
       ?.siteSettingsOrNull(Chan4SiteSettings::class.java)
       ?.lastUsedFlagPerBoard

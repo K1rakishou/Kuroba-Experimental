@@ -195,7 +195,9 @@ internal class GlobalSearchPresenter(
       }
       SiteConfiguration.GlobalSearchType.SimpleQuerySearch,
       SiteConfiguration.GlobalSearchType.SimpleQueryBoardSearch -> {
-        if (siteDescriptor.is4chan()) {
+        if (siteDescriptor.siteName == "5chan") {
+          return SearchParameters.FiveChanSearchParams(query = "", searchBoard = SearchBoard.AllBoards)
+        } else if (siteDescriptor.is4chan()) {
           return SearchParameters.Chan4SearchParams(
             query = "",
             searchBoard = SearchBoard.AllBoards

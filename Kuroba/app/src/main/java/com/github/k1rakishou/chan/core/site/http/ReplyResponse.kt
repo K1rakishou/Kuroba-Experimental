@@ -12,6 +12,9 @@ class ReplyResponse {
   @set:Synchronized
   var posted = false
 
+  // Some communities acknowledge a publication before assigning a public post number.
+  var acceptedWithoutNumber = false
+
   @JvmField
   @get:Synchronized
   @set:Synchronized
@@ -90,7 +93,9 @@ class ReplyResponse {
     other.requireAuthentication,
     other.additionalResponseData,
     other.rateLimitInfo,
-  )
+  ) {
+    acceptedWithoutNumber = other.acceptedWithoutNumber
+  }
 
   constructor(
     posted: Boolean,

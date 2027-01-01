@@ -12,6 +12,13 @@ interface SearchParams {
   val query: String
 }
 
+data class FiveChanSearchParams(
+  override val siteDescriptor: SiteDescriptor,
+  override val query: String,
+  val boardCode: String?,
+  val page: Int = 1
+) : SearchParams
+
 data class Chan4SearchParams(
   val boardCode: String?,
   override val siteDescriptor: SiteDescriptor,

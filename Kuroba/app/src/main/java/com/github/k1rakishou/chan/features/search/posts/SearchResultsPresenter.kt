@@ -6,6 +6,7 @@ import android.text.style.StyleSpan
 import androidx.core.text.buildSpannedString
 import com.github.k1rakishou.chan.core.base.BasePresenter
 import com.github.k1rakishou.chan.core.site.sites.search.Chan4SearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.FiveChanSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.DvachSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.FoolFuukaSearchParams
 import com.github.k1rakishou.chan.core.site.sites.search.FuukaSearchParams
@@ -192,6 +193,12 @@ internal class SearchResultsPresenter(
     val requestSearchParams = when (val params = searchParameters) {
       is SearchParameters.SimpleQuerySearchParameters -> {
         when (params) {
+          is SearchParameters.FiveChanSearchParams -> FiveChanSearchParams(
+            siteDescriptor = siteDescriptor,
+            query = params.query,
+            boardCode = (params.searchBoard as? SearchBoard.SingleBoard)?.boardCode(),
+            page = currentPage ?: 1
+          )
           is SearchParameters.Chan4SearchParams -> {
             val boardCode = when (params.searchBoard) {
               is SearchBoard.SingleBoard -> params.searchBoard?.boardCode()

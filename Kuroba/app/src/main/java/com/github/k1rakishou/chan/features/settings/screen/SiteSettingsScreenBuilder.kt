@@ -10,6 +10,9 @@ import com.github.k1rakishou.chan.core.site.Site
 import com.github.k1rakishou.chan.core.site.SiteConfiguration
 import com.github.k1rakishou.chan.core.site.settings.SiteSetting
 import com.github.k1rakishou.chan.core.site.sites.chan4.Chan4
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChan
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanToolsUi
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanVotingUi
 import com.github.k1rakishou.chan.features.login.LoginController
 import com.github.k1rakishou.chan.features.settings.SettingsScreen
 import com.github.k1rakishou.chan.features.settings.setting.SettingUiElement
@@ -55,6 +58,26 @@ class SiteSettingsScreenBuilder(
 
       if (site.settingsForUi.isNotEmpty()) {
         buildSiteSpecificSettingsGroup(site)
+      }
+      if (site is FiveChan) {
+        addGroup(key = "fivechan_tools", title = "5chan") {
+          addSetting(SettingUiElement.Link(
+            composeKey = "fivechan_identity",
+            title = { "Identity backup and restore" },
+            callback = { FiveChanToolsUi.identity(context) }
+          ))
+          addSetting(SettingUiElement.Link(
+            composeKey = "fivechan_voting",
+            title = { "Directory voting" },
+            description = { "View tallies and manage your Pass voting wallet" },
+            callback = { FiveChanVotingUi.show(context) }
+          ))
+          addSetting(SettingUiElement.Link(
+            composeKey = "fivechan_stop_vote_refresh",
+            title = { "Stop automatic ballot refresh" },
+            callback = { FiveChanVotingUi.stopRefresh(context) }
+          ))
+        }
       }
     }
   }
