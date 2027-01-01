@@ -16,6 +16,7 @@ import com.github.k1rakishou.model.data.filter.FilterWatchCatalogThreadInfoObjec
 import com.github.k1rakishou.model.data.post.ChanPostBuilder
 import com.github.k1rakishou.model.data.post.ChanPostImage
 import com.github.k1rakishou.model.data.post.ChanPostImageType
+import com.github.k1rakishou.model.data.post.LocalPostIcon
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
@@ -307,8 +308,9 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
     if (images.isNotEmpty()) builder.postImages(images, builder.postDescriptor())
     var commentText = renderComment(text, board, threadNo)
     if (!hidden) {
-      val flairs = FiveChanPresentation.flairLabels(comment)
-      if (flairs.isNotEmpty()) commentText = "Flair: " + TextUtils.htmlEncode(flairs.joinToString(" · ")) + "<br>" + commentText
+      FiveChanPresentation.flairs(comment).forEach { flair ->
+        builder.addHttpIcon(LocalPostIcon.emoji(flair.symbol, flair.label))
+      }
     }
     if (link != null && link.scheme == "https" && media.none { it.url == link }) {
       val escaped = TextUtils.htmlEncode(link.toString())

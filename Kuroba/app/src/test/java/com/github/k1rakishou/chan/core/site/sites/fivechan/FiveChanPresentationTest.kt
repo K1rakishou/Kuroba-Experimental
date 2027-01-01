@@ -23,13 +23,13 @@ class FiveChanPresentationTest {
 
   @Test
   fun flairsAndMalformedMetadata() {
-    assertEquals(listOf("Artist"), FiveChanPresentation.flairLabels(
+    assertEquals(listOf(FiveChanPresentation.Flair("Artist", "🏷️")), FiveChanPresentation.flairs(
       json("""{"5chan":{"flag":{"text":"Artist"}}}""")))
-    assertEquals(listOf("🇺🇸 United States"), FiveChanPresentation.flairLabels(
+    assertEquals(listOf(FiveChanPresentation.Flair("United States", "🇺🇸")), FiveChanPresentation.flairs(
       json("""{"5chan":{"flag":{"type":"country","code":"us"}}}""")))
-    assertEquals(listOf("Builder"), FiveChanPresentation.flairLabels(
+    assertEquals(listOf(FiveChanPresentation.Flair("Builder", "🏷️")), FiveChanPresentation.flairs(
       json("""{"author":{"flairs":[{"text":"Old","expiresAt":1},{"text":"Builder"}]}}""")))
-    assertTrue(FiveChanPresentation.flairLabels(json("""{"5chan":null,"author":null}""")).isEmpty())
+    assertTrue(FiveChanPresentation.flairs(json("""{"5chan":null,"author":null}""")).isEmpty())
   }
 
   @Test

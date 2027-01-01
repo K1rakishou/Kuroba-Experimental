@@ -50,8 +50,10 @@ internal object FiveChanPresentation {
     }
   }
 
-  fun flairLabels(comment: JsonObject): List<String> {
-    val labels = mutableListOf<String>()
+  data class Flair(val label: String, val symbol: String)
+
+  fun flairs(comment: JsonObject): List<Flair> {
+    val labels = mutableListOf<Flair>()
     val flag = comment.obj("5chan")?.obj("flag")
     if (flag != null) flairLabel(flag)?.let { labels.add(it) }
     fun addFlairs(value: com.google.gson.JsonElement?) {
@@ -74,13 +76,13 @@ internal object FiveChanPresentation {
       val community = author?.obj("community")
       addFlairs(community?.get("flairs") ?: author?.get("flairs") ?: comment.get("flairs"))
     }
-    return labels.distinct().take(8)
+    return labels.distinctBy { it.label }.take(8)
   }
 
   private val countryCodes = Locale.getISOCountries().toSet()
   private val flagPattern = Regex("^(?:flag:)?(country|geo|pol|political|meme|memeflag|memeflags|pony|mlp):([a-z0-9-]+)$", RegexOption.IGNORE_CASE)
 
-  private fun flairLabel(flair: JsonObject): String? {
+  private fun flairLabel(flair: JsonObject): Flair? {
     val text = flair.string("text")
     val match = text?.let { flagPattern.matchEntire(it) }
     val kind = match?.groupValues?.get(1) ?: flair.string("type") ?: flair.string("kind")
@@ -89,12 +91,12 @@ internal object FiveChanPresentation {
       val region = code.uppercase(Locale.ROOT)
       if (region in countryCodes) {
         val emoji = region.map { String(Character.toChars(0x1F1E6 + it.code - 'A'.code)) }.joinToString("")
-        return "$emoji ${Locale("", region).getDisplayCountry(Locale.ENGLISH)}"
+        return Flair(Locale("", region).getDisplayCountry(Locale.ENGLISH), emoji)
       }
-      if (region == "XX") return "Tor"
+      if (region == "XX") return Flair("Tor", "🧅")
     }
-    if (match != null) return clean(match.groupValues[2].replace('-', ' '))
-    return clean(text ?: code)
+    val label = if (match != null) clean(match.groupValues[2].replace('-', ' ')) else clean(text ?: code)
+    return label?.let { Flair(it, if (match != null) "⚑" else "🏷️") }
   }
 
   fun media(comment: JsonObject): List<Media> {
