@@ -21,6 +21,7 @@ import com.github.k1rakishou.chan.core.cache.CacheFileType
 import com.github.k1rakishou.chan.core.cache.CacheHandler
 import com.github.k1rakishou.chan.core.cache.downloader.ChunkedMediaDownloader
 import com.github.k1rakishou.chan.core.image.InputFile
+import com.github.k1rakishou.chan.core.image.hasVideoThumbnailHeader
 import com.github.k1rakishou.chan.ui.compose.image.ImageLoaderRequestData
 import com.github.k1rakishou.chan.utils.KurobaMediaType
 import com.github.k1rakishou.chan.utils.MediaUtils
@@ -102,6 +103,19 @@ internal suspend fun applyTransformationsToDrawable(
       is RawFile -> File(imageFile.getFullPath())
       is ExternalFile -> imageFile.getUri()
       else -> error("Unknown file type: ${imageFile.javaClass.simpleName}")
+    }
+
+    if (cacheFileType == CacheFileType.PostMediaThumbnail && fileLocation is File &&
+      fileLocation.hasVideoThumbnailHeader()) {
+      val (width, height) = imageSize.size()
+      val frame = MediaUtils.decodeVideoFilePreviewImageInterruptible(
+        context = context,
+        inputFile = InputFile.JavaFile(fileLocation),
+        maxWidth = width,
+        maxHeight = height,
+        addAudioIcon = false
+      )
+      if (frame != null) return@Try frame
     }
 
     // TODO: should probably move this to the side of the caller

@@ -352,6 +352,18 @@ class ImageLoaderDeprecated(
       return null
     }
 
+    if (cacheFileType == CacheFileType.PostMediaThumbnail && fileLocation.hasVideoThumbnailHeader()) {
+      val (width, height) = activeListener.imageSize.size()
+      val frame = MediaUtils.decodeVideoFilePreviewImageInterruptible(
+        context = context,
+        inputFile = InputFile.JavaFile(fileLocation),
+        maxWidth = width,
+        maxHeight = height,
+        addAudioIcon = false
+      )
+      if (frame != null) return frame
+    }
+
     // When using any transformations at all we won't be able to use HARDWARE bitmaps. We only really
     // need the RESIZE_TRANSFORMATION when highResCells setting is turned on because we load original
     // images which we then want to resize down to ThumbnailView dimensions.
@@ -592,7 +604,11 @@ class ImageLoaderDeprecated(
 
       responseBody.byteStream().use { inputStream ->
         cacheFile.outputStream().use { os ->
-          inputStream.copyTo(os)
+          if (cacheFileType == CacheFileType.PostMediaThumbnail && contentMainType == "video") {
+            inputStream.copyVideoThumbnailTo(os)
+          } else {
+            inputStream.copyTo(os)
+          }
         }
       }
     }
@@ -1036,6 +1052,9 @@ class ImageLoaderDeprecated(
     fileName: String,
     inputFile: InputFile
   ): Boolean {
+    if (inputFile is InputFile.JavaFile && inputFile.file.hasVideoThumbnailHeader()) {
+      return true
+    }
     val hasVideoExtension = StringUtils.extractFileNameExtension(fileName)
       ?.let { extension -> extension == "mp4" || extension == "webm" }
       ?: false

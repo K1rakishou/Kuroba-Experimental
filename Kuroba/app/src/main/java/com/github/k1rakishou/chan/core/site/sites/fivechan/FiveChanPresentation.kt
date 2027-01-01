@@ -13,7 +13,9 @@ internal object FiveChanPresentation {
   private val audio = setOf("mp3", "m4a", "ogg", "flac", "wav", "aac", "wma")
 
   data class Media(val url: HttpUrl, val thumbnail: HttpUrl?, val extension: String, val width: Int,
-    val height: Int, val alt: String?, val playable: Boolean)
+    val height: Int, val alt: String?, val playable: Boolean) {
+    val isVideo: Boolean get() = extension in videos
+  }
 
   private fun JsonObject.string(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
     ?.asString?.trim()?.takeIf { it.isNotEmpty() }

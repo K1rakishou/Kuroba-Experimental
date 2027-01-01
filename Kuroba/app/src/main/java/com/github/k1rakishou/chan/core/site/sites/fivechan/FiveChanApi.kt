@@ -282,7 +282,9 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
     val spoiler = comment.get("spoiler")?.takeUnless { it.isJsonNull }?.asBoolean ?: false
     val images = media.map { item ->
       val filename = item.url.pathSegments.lastOrNull()?.takeIf { it.isNotBlank() } ?: "media"
-      val thumbnail = item.thumbnail ?: if (item.playable) {
+      val thumbnail = item.thumbnail ?: if (item.isVideo) {
+        item.url
+      } else if (item.playable) {
         com.github.k1rakishou.common.AppConstants.INLINED_IMAGE_THUMBNAIL_URL
       } else item.url
       ChanPostImage(

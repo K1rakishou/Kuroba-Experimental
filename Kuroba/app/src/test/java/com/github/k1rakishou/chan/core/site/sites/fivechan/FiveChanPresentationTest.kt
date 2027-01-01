@@ -42,10 +42,12 @@ class FiveChanPresentationTest {
     }"""))
     assertEquals(3, media.size)
     assertTrue(media[0].playable)
+    assertTrue(media[0].isVideo)
     assertNull(media[0].thumbnail)
     assertEquals("png", media[1].extension)
     assertEquals(42, media[1].width)
     assertTrue(media[2].playable)
+    assertTrue(!media[2].isVideo)
   }
 
   @Test
