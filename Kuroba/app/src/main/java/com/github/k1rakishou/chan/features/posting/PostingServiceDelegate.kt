@@ -1277,6 +1277,12 @@ class PostingServiceDelegate(
     val siteDescriptor = replyResponse.siteDescriptor
     replyManager.cleanupFiles(prevChanDescriptor, notifyListeners = true)
 
+    if (replyResponse.acceptedWithoutNumber) {
+      replyManager.readReply(prevChanDescriptor) { reply -> reply.resetAfterPosting() }
+      replyManager.deleteCachedDraftFromDisk(prevChanDescriptor)
+      return
+    }
+
     if (siteDescriptor == null) {
       Logger.e(TAG, "onPostedSuccessfully() siteDescriptor==null")
       return

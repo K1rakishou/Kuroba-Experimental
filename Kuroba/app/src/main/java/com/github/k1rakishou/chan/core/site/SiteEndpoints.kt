@@ -11,6 +11,8 @@ import okhttp3.HttpUrl
 
 @Suppress("MaxLineLength")
 interface SiteEndpoints {
+  /** Alternate sources for the same read-only resource, in retry order. */
+  fun fallbackUrls(url: HttpUrl): List<HttpUrl> = emptyList()
   fun catalogPage(boardDescriptor: BoardDescriptor, page: Int?): HttpUrl? = null
   fun catalog(boardDescriptor: BoardDescriptor, contentType: ContentType = ContentType.Json): HttpUrl? = null
   fun thread(

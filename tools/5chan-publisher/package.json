@@ -1,0 +1,21 @@
+{
+  "name": "5chan-publisher",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "build": "esbuild publisher.js --bundle --platform=browser --format=iife --target=chrome120 --minify --outfile=../../Kuroba/app/src/main/assets/fivechan-publisher.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@bitsocial/bso-resolver": "0.3.2",
+    "@bitsocial/pubsub-voting": "0.8.4",
+    "@pkcprotocol/pkc-js": "0.0.200",
+    "esbuild": "0.25.12",
+    "strip-json-comments": "2.0.1",
+    "viem": "2.58.10"
+  }
+}

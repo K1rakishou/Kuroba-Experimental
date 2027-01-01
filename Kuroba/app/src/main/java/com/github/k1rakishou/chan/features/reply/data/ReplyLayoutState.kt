@@ -1354,6 +1354,12 @@ class ReplyLayoutState(
     prevChanDescriptor: ChanDescriptor,
     replyResponse: ReplyResponse
   ) {
+    if (replyResponse.acceptedWithoutNumber) {
+      hideDialog()
+      collapseReplyLayout()
+      showToast(appResources.string(R.string.fivechan_post_accepted_without_number))
+      return
+    }
     val siteDescriptor = replyResponse.siteDescriptor
 
     Logger.debug(TAG) {

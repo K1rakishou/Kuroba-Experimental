@@ -261,6 +261,7 @@ detekt {
 }
 
 dependencies {
+    implementation("net.i2p.crypto:eddsa:0.3.0")
     implementation(project(":core-logger"))
     implementation(project(":core-settings"))
     implementation(project(":core-themes"))

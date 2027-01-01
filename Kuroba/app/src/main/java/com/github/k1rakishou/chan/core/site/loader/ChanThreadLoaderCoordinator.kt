@@ -188,7 +188,37 @@ class ChanThreadLoaderCoordinator(
         }
 
         val (response, requestDuration) = try {
-          measureTimedValue { proxiedOkHttpClient.okHttpClient().suspendCall(requestBuilder.build()) }
+          measureTimedValue {
+            val original = requestBuilder.build()
+            val fallbacks = site.endpoints.fallbackUrls(original.url)
+            if (fallbacks.isEmpty()) return@measureTimedValue proxiedOkHttpClient.okHttpClient().suspendCall(original)
+            val urls = (listOf(original.url) + fallbacks).distinct()
+            var failure: Throwable? = null
+            var result: okhttp3.Response? = null
+            for ((index, url) in urls.withIndex()) {
+              try {
+                val alternate = original.newBuilder().url(url).apply {
+                  if (url.host != original.url.host) {
+                    removeHeader("Cookie")
+                    removeHeader("Authorization")
+                  }
+                }.build()
+                val candidate = proxiedOkHttpClient.okHttpClient().suspendCall(alternate)
+                if (candidate.isSuccessful || index == urls.lastIndex) {
+                  result = candidate
+                  break
+                }
+                candidate.close()
+              } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+              } catch (error: FirewallDetectedException) {
+                throw error
+              } catch (error: java.io.IOException) {
+                failure = error
+              }
+            }
+            result ?: throw (failure ?: java.io.IOException("No read source available"))
+          }
         } catch (error: Throwable) {
           if (error is FirewallDetectedException) {
             throw error

@@ -1,0 +1,5 @@
+<resources>
+    <string name="post_edit_fivechan">Edit post</string>
+    <string name="fivechan_share_post_report">Share post report</string>
+    <string name="fivechan_post_accepted_without_number">5chan accepted the post without a public number. It may be awaiting approval. Do not repost.</string>
+</resources>

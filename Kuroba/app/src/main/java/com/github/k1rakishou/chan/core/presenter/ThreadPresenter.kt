@@ -43,6 +43,12 @@ import com.github.k1rakishou.chan.core.site.http.report.PostReportResult
 import com.github.k1rakishou.chan.core.site.loader.ChanLoaderException
 import com.github.k1rakishou.chan.core.site.loader.ThreadLoadResult
 import com.github.k1rakishou.chan.core.site.loader.UnknownClientException
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChan
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanActions
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanApi
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanExternalQuote
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanStore
+import com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanUi
 import com.github.k1rakishou.chan.features.drawer.data.NavigationHistoryEntry
 import com.github.k1rakishou.chan.features.view.media.helper.MediaViewerGoToPostHelper
 import com.github.k1rakishou.chan.ui.adapter.PostAdapter.PostAdapterCallback
@@ -400,6 +406,10 @@ class ThreadPresenter @Inject constructor(
 
   suspend fun bindChanDescriptor(chanDescriptor: ChanDescriptor) {
     BackgroundUtils.ensureMainThread()
+
+    if (chanDescriptor.siteDescriptor().siteName == FiveChan.SITE_NAME) {
+      FiveChanUi.bind(context)
+    }
 
     if (chanDescriptor == chanThreadTicker.currentChanDescriptor) {
       return
@@ -1790,6 +1800,9 @@ class ThreadPresenter @Inject constructor(
     if (site?.hasSiteFeature(SiteConfiguration.SiteFeature.PostReporting) == true) {
       menu.add(createMenuItem(POST_OPTION_REPORT, R.string.post_report))
     }
+    if (site is FiveChan) {
+      menu.add(createMenuItem(POST_OPTION_REPORT_FIVECHAN, R.string.fivechan_share_post_report))
+    }
 
     if (!inPopup && (chanDescriptor.isCatalogDescriptor() || (chanDescriptor.isThreadDescriptor() && !post.postDescriptor.isOP()))) {
       menu.add(createMenuItem(POST_OPTION_HIDE, R.string.post_hide))
@@ -1814,7 +1827,12 @@ class ThreadPresenter @Inject constructor(
     val containsSite = siteManager.bySiteDescriptorAndActive(siteDescriptor) != null
 
     if (site?.hasSiteFeature(SiteConfiguration.SiteFeature.PostDeletion) == true) {
-      if (containsSite && !post.isOP()) {
+      val fiveChanOwn = site is FiveChan &&
+        FiveChanStore.owns(post.postDescriptor)
+      if (containsSite && fiveChanOwn) {
+        menu.add(createMenuItem(POST_OPTION_EDIT_FIVECHAN, R.string.post_edit_fivechan))
+        menu.add(createMenuItem(POST_OPTION_DELETE, R.string.post_delete))
+      } else if (containsSite && !post.isOP() && site !is FiveChan) {
         val savedReply = savedReplyManager.getSavedReply(post.postDescriptor)
         if (savedReply?.password != null) {
           menu.add(createMenuItem(POST_OPTION_DELETE, R.string.post_delete))
@@ -1945,6 +1963,8 @@ class ThreadPresenter @Inject constructor(
           threadPresenterCallback?.filterPosterId(posterId)
         }
         POST_OPTION_DELETE -> requestDeletePost(post)
+        POST_OPTION_EDIT_FIVECHAN -> editFiveChanPost(post)
+        POST_OPTION_REPORT_FIVECHAN -> FiveChanUi.sharePostReport(post.postDescriptor)
         POST_OPTION_SAVE -> saveUnsavePost(post)
         POST_OPTION_BOOKMARK -> {
           if (post !is ChanOriginalPost) {
@@ -2089,7 +2109,37 @@ class ThreadPresenter @Inject constructor(
           threadPresenterCallback?.unhideOrUnremovePost(chanPost)
         },
         onLinkClicked = { link ->
-          threadPresenterCallback?.openLink(link)
+          val reference = if (currentDescriptor.siteDescriptor().siteName ==
+            FiveChan.SITE_NAME)
+            FiveChanExternalQuote.parseLink(link) else null
+          if (reference == null) {
+            threadPresenterCallback?.openLink(link)
+          } else {
+            val site = siteManager.bySiteDescriptorAndActive(currentDescriptor.siteDescriptor())
+              as? FiveChan
+            if (site != null) launch {
+              try {
+                val target = if (reference.target == null) {
+                  val board = FiveChanStore.resolveDirectory(reference.board)
+                    ?: error("5chan board not found")
+                  threadPresenterCallback?.showCatalog(
+                    ChanDescriptor.CatalogDescriptor.create(site.name, board), true)
+                  return@launch
+                } else {
+                  kotlinx.coroutines.withTimeout(90_000) {
+                    (site.api as FiveChanApi)
+                      .resolveExternalQuote(reference)
+                  } ?: error("5chan post could not be found")
+                }
+                if (currentChanDescriptor == currentDescriptor) threadPresenterCallback?.showPostInExternalThread(target)
+              } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                if (cancelled !is kotlinx.coroutines.TimeoutCancellationException) throw cancelled
+                android.widget.Toast.makeText(context, "5chan quote lookup timed out", android.widget.Toast.LENGTH_LONG).show()
+              } catch (e: Exception) {
+                android.widget.Toast.makeText(context, e.message ?: "5chan quote unavailable", android.widget.Toast.LENGTH_LONG).show()
+              }
+            }
+          }
         },
         onCrossThreadLinkClicked = { postDescriptor ->
           threadPresenterCallback?.showPostInExternalThread(postDescriptor)
@@ -2674,6 +2724,29 @@ class ThreadPresenter @Inject constructor(
     }
   }
 
+  private fun editFiveChanPost(post: ChanPost) {
+    val descriptor = post.postDescriptor
+    val site = siteManager.bySiteDescriptorAndActive(descriptor.boardDescriptor().siteDescriptor)
+      as? FiveChan ?: return
+    val entry = FiveChanStore.entry(
+      descriptor.boardDescriptor().boardCode, descriptor.postNo) ?: return
+    if (!FiveChanStore.owns(descriptor)) return
+    val original = entry.getAsJsonObject("commentUpdate")?.getAsJsonObject("edit")?.get("content")?.asString
+      ?: entry.getAsJsonObject("comment")?.get("content")?.asString.orEmpty()
+    launch {
+      val content = FiveChanUi.requestEdit(original) ?: return@launch
+      val result = runCatching {
+        (site.actions as FiveChanActions)
+          .editOwnPost(descriptor, org.json.JSONObject().put("content", content))
+      }
+      withContext(Dispatchers.Main) {
+        android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "5chan edit accepted",
+          android.widget.Toast.LENGTH_LONG).show()
+      }
+      if (result.isSuccess) quickReloadFromMemoryCache(ChanLoadOptions.forceUpdateAllPosts())
+    }
+  }
+
   private suspend fun showPostInfo(post: ChanPost) {
     val text = StringBuilder(128)
     val descriptor = post.postDescriptor.descriptor
@@ -3132,6 +3205,8 @@ class ThreadPresenter @Inject constructor(
     private const val POST_OPTION_COPY_TEXT = 4
     private const val POST_OPTION_REPORT = 5
     private const val POST_OPTION_DELETE = 7
+    private const val POST_OPTION_EDIT_FIVECHAN = 22
+    private const val POST_OPTION_REPORT_FIVECHAN = 23
     private const val POST_OPTION_SAVE = 8
     private const val POST_OPTION_BOOKMARK = 9
     private const val POST_OPTION_SHARE = 10
