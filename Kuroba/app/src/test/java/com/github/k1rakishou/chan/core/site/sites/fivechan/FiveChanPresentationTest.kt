@@ -51,6 +51,14 @@ class FiveChanPresentationTest {
   }
 
   @Test
+  fun optionalMediaMetadata() {
+    val media = FiveChanPresentation.media(json("""{"link":"https://example.org/a.png",
+      "linkSize":1234,"linkMd5":"AAAAAAAAAAAAAAAAAAAAAA=="}""")).single()
+    assertEquals(1234L, media.size)
+    assertEquals("AAAAAAAAAAAAAAAAAAAAAA==", media.md5)
+  }
+
+  @Test
   fun rejectUnsafeAndMismatchedMedia() {
     val media = FiveChanPresentation.media(json("""{
       "link":"http://example.org/a.jpg",

@@ -30,6 +30,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
+  private val imageCounts = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>()
   override suspend fun loadCatalog(requestUrl: String, responseBodyStream: InputStream,
     chanReaderProcessor: AbstractChanReaderProcessor) {
     val board = chanReaderProcessor.chanDescriptor.boardDescriptor()
@@ -69,13 +70,25 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
     val community = readCommunity(responseBodyStream, board)
     val entry = findThread(community, thread)
     val roles = signedRoles(community)
-    val original = builder(board, entry, thread.threadNo, true, roles)
-    chanReaderProcessor.setOp(original)
-    chanReaderProcessor.addPost(original)
     val key = FiveChanStore.boards.getValue(board.boardCode).publicKey
     val seen = mutableSetOf(thread.threadNo)
     val replies = mutableListOf<JsonObject>()
-    collectReplies(entry.getAsJsonObject("commentUpdate"), key, replies, mutableSetOf(), 0)
+    val update = entry.getAsJsonObject("commentUpdate")
+    val complete = collectReplies(update, key, replies, mutableSetOf(), 0)
+    if (complete) {
+      val rootCid = update.get("cid").asString
+      val count = replies.distinctBy { number(it) }.count { reply ->
+        val comment = reply.getAsJsonObject("comment")
+        val replyUpdate = reply.getAsJsonObject("commentUpdate")
+        comment.get("postCid")?.asString == rootCid && replyUpdate.get("removed")?.asBoolean != true &&
+          replyUpdate.getAsJsonObject("edit")?.get("deleted")?.asBoolean != true &&
+          FiveChanPresentation.media(comment).isNotEmpty()
+      }
+      imageCounts[rootCid] = (update.get("updatedAt")?.asLong ?: 0L) to count
+    }
+    val original = builder(board, entry, thread.threadNo, true, roles)
+    chanReaderProcessor.setOp(original)
+    chanReaderProcessor.addPost(original)
     for (reply in replies) {
       val n = number(reply) ?: continue
       val comment = reply.getAsJsonObject("comment") ?: continue
@@ -177,27 +190,32 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
   }
 
   private suspend fun collectReplies(update: JsonObject, key: String, result: MutableList<JsonObject>,
-    seenPages: MutableSet<String>, depth: Int) {
-    if (depth > 30 || result.size >= 2000) return
-    val replies = update.getAsJsonObject("replies") ?: return
+    seenPages: MutableSet<String>, depth: Int): Boolean {
+    if (depth > 30 || result.size >= 2000) return false
+    val replies = update.getAsJsonObject("replies") ?: return true
+    var complete = true
     val pages = replies.getAsJsonObject("pages")
     var page = pages?.getAsJsonObject("old") ?: pages?.entrySet()?.firstOrNull()?.value?.asJsonObject
     var next = if (page == null) replies.getAsJsonObject("pageCids")?.get("old")?.asString else null
     while ((page != null || next != null) && result.size < 2000 && seenPages.size < 100) {
       if (page == null) {
         val cid = next ?: break
-        if (!seenPages.add(cid)) break
-        page = fetchJson("https://ipfsgateway.xyz/ipfs/$cid", cid) ?: break
+        if (!seenPages.add(cid)) return false
+        page = fetchJson("https://ipfsgateway.xyz/ipfs/$cid", cid) ?: return false
       }
       for (entry in entries(page)) {
         val childUpdate = entry.getAsJsonObject("commentUpdate") ?: continue
-        if (!FiveChanSignatures.verify(childUpdate, key, setOf("cid", "number", "updatedAt"))) continue
+        if (!FiveChanSignatures.verify(childUpdate, key, setOf("cid", "number", "updatedAt"))) {
+          complete = false
+          continue
+        }
         result.add(entry)
-        collectReplies(childUpdate, key, result, seenPages, depth + 1)
+        if (!collectReplies(childUpdate, key, result, seenPages, depth + 1)) complete = false
       }
       next = page.get("nextCid")?.takeUnless { it.isJsonNull }?.asString
       page = null
     }
+    return complete && page == null && next == null
   }
 
   private suspend fun readCommunity(stream: InputStream, board: BoardDescriptor): JsonObject {
@@ -208,9 +226,11 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
       if (record.has("postUpdates")) required.add("postUpdates")
       return FiveChanSignatures.verify(record, key, required)
     }
-    if (json != null && valid(json)) return json
-    return fetchJson(FiveChanNetwork.urls("ipns", key).first(), maxBytes = 16_000_000, validate = ::valid)
-      ?: error("Could not verify the 5chan community from any gateway")
+    val verified = if (json != null && valid(json)) json else
+      fetchJson(FiveChanNetwork.urls("ipns", key).first(), maxBytes = 16_000_000, validate = ::valid)
+        ?: error("Could not verify the 5chan community from any gateway")
+    FiveChanFlags.update(board.boardCode, verified)
+    return verified
   }
 
   private suspend fun fetchJson(url: String, expectedCid: String? = null,
@@ -269,6 +289,10 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
       .setUnixTimestampSeconds(comment.get("timestamp")?.asLong ?: 0)
       .replies(update.get("replyCount")?.asInt ?: 0)
       .lastModified(update.get("lastReplyTimestamp")?.asLong ?: update.get("updatedAt")?.asLong ?: 0)
+    if (op) {
+      val cached = imageCounts[update.get("cid").asString]
+      if (cached != null && cached.first == (update.get("updatedAt")?.asLong ?: 0L)) builder.threadImagesCount(cached.second)
+    }
     if (!hidden) {
       builder.name(FiveChanPresentation.name(comment, update) ?: "Anonymous")
       builder.tripcode(FiveChanTripcode.verify(comment, update))
@@ -298,6 +322,7 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
         serverFilename = filename, filename = item.alt ?: filename.substringBeforeLast('.', filename),
         extension = item.extension, imageUrl = item.url, actualThumbnailUrl = thumbnail,
         spoilerThumbnailUrl = thumbnail, imageWidth = item.width, imageHeight = item.height, spoiler = spoiler,
+        fileSize = item.size, fileHash = item.md5,
         type = when {
           item.playable -> ChanPostImageType.MOVIE
           item.extension == "gif" -> ChanPostImageType.GIF
@@ -335,12 +360,34 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
 
   private fun renderComment(text: String, board: BoardDescriptor, threadNo: Long): String {
     val valid = quoteNumbers(text, board, threadNo)
-    fun escape(value: String) = TextUtils.htmlEncode(value).replace("\n", "<br>")
+    fun escape(value: String) = TextUtils.htmlEncode(value)
+    val links = Regex(">>>/[A-Za-z0-9][A-Za-z0-9._-]{0,252}/(?:[A-Za-z0-9]+)?|(?<!>)>>(\\d+)")
+    return text.split('\n').joinToString("<br>") { line ->
+      val rendered = renderCommentLine(line, valid, board, links, ::escape)
+      if (line.startsWith(">") && !line.startsWith(">>")) "<span class=\"quote\">$rendered</span>" else rendered
+    }
+  }
+
+  private fun renderCommentLine(text: String, valid: Set<Long>, board: BoardDescriptor,
+    links: Regex, escape: (String) -> String): String {
+    fun plain(value: String): String = buildString {
+      var offset = 0
+      for (match in Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE).findAll(value)) {
+        append(escape(value.substring(offset, match.range.first)))
+        val candidate = match.value.trimEnd('.', ',', '!', '?', ')', ']', '}')
+        val url = candidate.toHttpUrlOrNull()?.takeIf { it.username.isEmpty() && it.password.isEmpty() }
+        if (url == null) append(escape(match.value)) else {
+          append("<a href=\"").append(escape(url.toString())).append("\">").append(escape(candidate)).append("</a>")
+          append(escape(match.value.substring(candidate.length)))
+        }
+        offset = match.range.last + 1
+      }
+      append(escape(value.substring(offset)))
+    }
     return buildString {
       var offset = 0
-      val links = Regex(">>>/[A-Za-z0-9][A-Za-z0-9._-]{0,252}/(?:[A-Za-z0-9]+)?|(?<!>)>>(\\d+)")
       for (match in links.findAll(text)) {
-        append(escape(text.substring(offset, match.range.first)))
+        append(plain(text.substring(offset, match.range.first)))
         val reference = FiveChanExternalQuote.parseText(match.value)
         val number = match.groupValues[1].toLongOrNull()
         if (reference != null) append("<a href=\"").append(TextUtils.htmlEncode(FiveChanExternalQuote.link(reference)))
@@ -353,7 +400,7 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
         } else append(escape(match.value))
         offset = match.range.last + 1
       }
-      append(escape(text.substring(offset)))
+      append(plain(text.substring(offset)))
     }
   }
 

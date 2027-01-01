@@ -67,15 +67,6 @@ class SiteSettingsScreenBuilder(
             callback = { FiveChanToolsUi.identity(context) }
           ))
           addSetting(SettingUiElement.Link(
-            composeKey = "fivechan_search",
-            title = { "Search 5chan" },
-            description = { "Search the public 5archive index" },
-            callback = {
-              FiveChanToolsUi.search(
-                context, site.proxiedOkHttpClient.okHttpClient())
-            }
-          ))
-          addSetting(SettingUiElement.Link(
             composeKey = "fivechan_voting",
             title = { "Directory voting" },
             description = { "View tallies and manage your Pass voting wallet" },

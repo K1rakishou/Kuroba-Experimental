@@ -89,6 +89,15 @@ sealed class SearchParameters {
 
   }
 
+  data class FiveChanSearchParams(
+    override val query: String,
+    override val supportsAllBoardsSearch: Boolean = true,
+    override val searchBoard: SearchBoard?
+  ) : SimpleQuerySearchParameters() {
+    override fun update(query: String, selectedBoard: SearchBoard?) =
+      copy(query = query, searchBoard = selectedBoard)
+  }
+
   data class DvachSearchParams(
     override val query: String,
     override val supportsAllBoardsSearch: Boolean = false,

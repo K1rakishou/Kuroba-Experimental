@@ -577,6 +577,12 @@ class ReplyLayoutViewModel(
   fun onFlagSelectorClicked(chanDescriptor: ChanDescriptor) {
     withReplyLayoutState { replyLayoutState ->
       flagSelectorClickExecutor.post(500) {
+        if (chanDescriptor.siteDescriptor().siteName == "5chan") {
+          val selected = replyLayoutViewCallbacks?.promptUserToSelectFlag(chanDescriptor) ?: return@post
+          com.github.k1rakishou.chan.core.site.sites.fivechan.FiveChanFlags.select(chanDescriptor.boardCode(), selected)
+          replyLayoutState.onFlagSelected(selected)
+          return@post
+        }
         val lastUsedCountryFlagPerBoardSetting = siteManager.bySiteDescriptorAndActive(chanDescriptor.siteDescriptor())
           ?.siteSettingsOrNull(Chan4SiteSettings::class.java)
           ?.lastUsedFlagPerBoard

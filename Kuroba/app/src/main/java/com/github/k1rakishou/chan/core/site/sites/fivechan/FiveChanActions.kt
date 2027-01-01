@@ -10,13 +10,30 @@ import com.github.k1rakishou.v2.parameters.ReplyMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import com.github.k1rakishou.model.data.board.ChanBoard
 import com.github.k1rakishou.model.data.descriptor.BoardDescriptor
 import com.github.k1rakishou.model.data.site.SiteBoards
+import com.github.k1rakishou.chan.core.site.sites.search.FiveChanSearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.SearchParams
+import com.github.k1rakishou.chan.core.site.sites.search.SearchResult
+import com.github.k1rakishou.chan.core.site.sites.search.SearchError
 
 internal class FiveChanActions(site: CommonSite) : CommonSite.CommonActions(site) {
+  override suspend fun <T : SearchParams> search(searchParams: T): SearchResult {
+    val params = searchParams as? FiveChanSearchParams
+      ?: return SearchResult.Failure(SearchError.NotImplemented)
+    return try {
+      FiveChanIndex(site.proxiedOkHttpClient.okHttpClient()).searchResults(params)
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (error: Exception) {
+      SearchResult.Failure(SearchError.UnknownError(error))
+    }
+  }
+
   override suspend fun boards(): Flow<SiteBoards> = flow {
     val winners = try {
       FiveChanDirectories.refresh(site.proxiedOkHttpClient.okHttpClient()).also { FiveChanStore.updateDirectories(it) }
@@ -31,17 +48,19 @@ internal class FiveChanActions(site: CommonSite) : CommonSite.CommonActions(site
         "${board.code.substringBefore('~')} — ${board.address}")
     }))
   }
-  override suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<SiteActions.PostResult> = flow {
+  override suspend fun post(replyChanDescriptor: ChanDescriptor, replyMode: ReplyMode): Flow<SiteActions.PostResult> = channelFlow {
     try {
       val board = replyChanDescriptor.boardCode()
       val community = FiveChanStore.boards[board] ?: error("Unknown 5chan board")
       val draft = site.replyManager.readReply(replyChanDescriptor) { reply ->
         require(reply.filesCount() <= 1) { "Only one 5chan attachment is supported" }
         require(reply.options.isBlank()) { "5chan options are not supported" }
-        Draft(reply.comment, reply.subject, reply.postName, reply.firstFileOrNull())
+        Draft(reply.comment, reply.subject, reply.postName, reply.firstFileOrNull(),
+          reply.flag.ifBlank { FiveChanFlags.selected(board)?.flagKey.orEmpty() })
       }
       require(draft.comment.isNotBlank() || draft.subject.isNotBlank() || draft.file != null) { "Enter a comment or attachment" }
       val options = JSONObject().put("communityPublicKey", community.publicKey)
+      FiveChanFlags.applyTo(board, draft.flag, options)
       if (community.address != community.publicKey) options.put("communityName", community.address)
       if (draft.comment.isNotBlank()) options.put("content", draft.comment)
       if (draft.name.isNotBlank()) options.put("author", JSONObject().put("displayName", draft.name))
@@ -65,7 +84,9 @@ internal class FiveChanActions(site: CommonSite) : CommonSite.CommonActions(site
       }
 
       if (draft.file != null) {
-        val media = FiveChanMedia.upload(site, draft.file)
+        val media = FiveChanMedia.upload(site, draft.file) { percent ->
+          trySend(SiteActions.PostResult.UploadingProgress(0, 1, percent))
+        }
         media.keys().forEach { key -> options.put(key, media.get(key)) }
       }
       val result = FiveChanPublisher().publish(options)
@@ -75,14 +96,14 @@ internal class FiveChanActions(site: CommonSite) : CommonSite.CommonActions(site
       val number = result.optLong("number", 0)
       if (number <= 0) {
         FiveChanStore.rememberUnnumbered(board, cid, result.optBoolean("pendingApproval"))
-        emit(SiteActions.PostResult.PostComplete(ReplyResponse().apply {
+        send(SiteActions.PostResult.PostComplete(ReplyResponse().apply {
           posted = true
           acceptedWithoutNumber = true
           siteDescriptor = replyChanDescriptor.siteDescriptor()
           boardCode = board
           threadNo = thread?.threadNo ?: 0L
         }))
-        return@flow
+        return@channelFlow
       }
       val entry = result.optJSONObject("entry") ?: error("5chan accepted the post. Check the board before retrying.")
       val stored = com.google.gson.JsonParser.parseString(entry.toString()).asJsonObject
@@ -95,11 +116,11 @@ internal class FiveChanActions(site: CommonSite) : CommonSite.CommonActions(site
         postNo = number
         password = "5chan"
       }
-      emit(SiteActions.PostResult.PostComplete(response))
+      send(SiteActions.PostResult.PostComplete(response))
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (error: Exception) {
-      emit(SiteActions.PostResult.PostError(error))
+      send(SiteActions.PostResult.PostError(error))
     }
   }
 
@@ -125,5 +146,5 @@ internal class FiveChanActions(site: CommonSite) : CommonSite.CommonActions(site
   }
 
   private data class Draft(val comment: String, val subject: String, val name: String,
-    val file: com.github.k1rakishou.chan.features.reply.data.ReplyFile?)
+    val file: com.github.k1rakishou.chan.features.reply.data.ReplyFile?, val flag: String)
 }

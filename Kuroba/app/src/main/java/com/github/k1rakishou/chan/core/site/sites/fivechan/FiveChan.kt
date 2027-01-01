@@ -28,6 +28,7 @@ class FiveChan : CommonSite("https://5chan.app/") {
   }
 
   override val name = SITE_NAME
+  override val globalSearchType = SiteConfiguration.GlobalSearchType.SimpleQuerySearch
   override val commentParserType = SiteConfiguration.CommentParserType.Default
   override val postingLimitationConfig = PostingLimitationConfig(
     ConstantAttachablesCount(1), ConstantMaxTotalSizeInfo(20_000_000)

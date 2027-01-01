@@ -12,7 +12,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okhttp3.MediaType
+import okio.BufferedSink
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -20,7 +22,7 @@ import kotlin.coroutines.resume
 
 /** Uploads one metadata-free image to the provider used by the 5chan client. */
 internal object FiveChanMedia {
-  suspend fun upload(site: CommonSite, file: ReplyFile): JSONObject {
+  suspend fun upload(site: CommonSite, file: ReplyFile, onProgress: (Int) -> Unit): JSONObject {
     val prepared = withContext(Dispatchers.IO) { prepare(file) }
     val approved = withContext(Dispatchers.Main.immediate) {
       suspendCancellableCoroutine<Boolean> { continuation ->
@@ -39,10 +41,27 @@ internal object FiveChanMedia {
     }
     require(approved) { "Image upload cancelled" }
     return withContext(Dispatchers.IO) {
+      val attachment = object : RequestBody() {
+        override fun contentType(): MediaType = prepared.mime.toMediaType()
+        override fun contentLength(): Long = prepared.bytes.size.toLong()
+        override fun writeTo(sink: BufferedSink) {
+          var offset = 0
+          var lastPercent = -1
+          while (offset < prepared.bytes.size) {
+            val count = minOf(16_384, prepared.bytes.size - offset)
+            sink.write(prepared.bytes, offset, count)
+            offset += count
+            val percent = (offset.toLong() * 100 / prepared.bytes.size).toInt()
+            if (percent != lastPercent) {
+              onProgress(percent)
+              lastPercent = percent
+            }
+          }
+        }
+      }
       val body = MultipartBody.Builder().setType(MultipartBody.FORM)
         .addFormDataPart("reqtype", "fileupload")
-        .addFormDataPart("fileToUpload", "attachment.${prepared.extension}",
-          prepared.bytes.toRequestBody(prepared.mime.toMediaType())).build()
+        .addFormDataPart("fileToUpload", "attachment.${prepared.extension}", attachment).build()
       val request = Request.Builder().url("https://catbox.moe/user/api.php").post(body).build()
       site.proxiedOkHttpClient.okHttpClient().newCall(request).execute().use { response ->
         check(response.isSuccessful) { "Catbox upload failed (HTTP ${response.code})" }

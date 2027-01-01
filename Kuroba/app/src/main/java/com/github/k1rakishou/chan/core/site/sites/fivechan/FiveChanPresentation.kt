@@ -13,7 +13,7 @@ internal object FiveChanPresentation {
   private val audio = setOf("mp3", "m4a", "ogg", "flac", "wav", "aac", "wma")
 
   data class Media(val url: HttpUrl, val thumbnail: HttpUrl?, val extension: String, val width: Int,
-    val height: Int, val alt: String?, val playable: Boolean) {
+    val height: Int, val alt: String?, val playable: Boolean, val size: Long = 0, val md5: String? = null) {
     val isVideo: Boolean get() = extension in videos
   }
 
@@ -101,6 +101,8 @@ internal object FiveChanPresentation {
 
   fun media(comment: JsonObject): List<Media> {
     fun dimension(obj: JsonObject, key: String) = runCatching { obj.get(key)?.asInt ?: 0 }.getOrDefault(0).coerceIn(0, 100000)
+    fun size(obj: JsonObject, key: String) = runCatching { obj.get(key)?.asLong ?: 0L }.getOrDefault(0L).coerceAtLeast(0)
+    fun md5(obj: JsonObject, key: String) = obj.string(key)?.takeIf { it.matches(Regex("[A-Za-z0-9+/]{22}==")) }
     fun parse(url: HttpUrl, tag: String?, thumb: HttpUrl?, width: Int, height: Int, alt: String?): Media? {
       if (isWebPlayer(url)) return null
       val format = url.queryParameter("format")?.lowercase(Locale.ROOT)
@@ -122,7 +124,9 @@ internal object FiveChanPresentation {
     val tag = comment.string("linkHtmlTagName")
     if (link != null && (tag == null || tag in setOf("img", "video", "audio"))) {
       parse(link, tag, safeUrl(comment.string("thumbnailUrl")), dimension(comment, "linkWidth"),
-        dimension(comment, "linkHeight"), null)?.let { result.add(it) }
+        dimension(comment, "linkHeight"), null)?.let {
+        result.add(it.copy(size = size(comment, "linkSize"), md5 = md5(comment, "linkMd5")))
+      }
     }
     val gallery = comment.array("gallery")
     if (gallery != null) for (item in gallery.take(20)) {
@@ -131,7 +135,7 @@ internal object FiveChanPresentation {
       val url = safeUrl(obj.string("url")) ?: continue
       val itemTag = obj.string("htmlTagName")?.takeIf { it in setOf("img", "video", "audio") } ?: continue
       parse(url, itemTag, null, dimension(obj, "width"), dimension(obj, "height"), obj.string("alt"))
-        ?.let { result.add(it) }
+        ?.let { result.add(it.copy(size = size(obj, "size"), md5 = md5(obj, "md5"))) }
     }
     return result.distinctBy { it.url }
   }
