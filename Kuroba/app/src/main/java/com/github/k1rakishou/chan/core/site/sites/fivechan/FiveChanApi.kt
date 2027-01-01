@@ -42,8 +42,13 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
       if (page == null) {
         val cid = next ?: break
         if (!seenPages.add(cid)) break
-        page = fetchJson("https://ipfsgateway.xyz/ipfs/$cid", cid)
-          ?: error("Could not load the next 5chan catalog page")
+        val fetched = fetchJson("https://ipfsgateway.xyz/ipfs/$cid", cid)
+        if (fetched == null) {
+          if (seenNumbers.isEmpty()) error("Could not load the next 5chan catalog page")
+          com.github.k1rakishou.core_logger.Logger.w("FiveChan", "Could not verify a subsequent catalog page")
+          break
+        }
+        page = fetched
       }
       for (entry in entries(page)) {
         val number = number(entry) ?: continue
@@ -207,7 +212,8 @@ internal class FiveChanApi(private val site: CommonSite) : SiteApi() {
       ?: error("Could not verify the 5chan community from any gateway")
   }
 
-  private suspend fun fetchJson(url: String, expectedCid: String? = null, maxBytes: Long = 262144,
+  private suspend fun fetchJson(url: String, expectedCid: String? = null,
+    maxBytes: Long = if (expectedCid != null) 16_000_000 else 262144,
     validate: (JsonObject) -> Boolean = { true }): JsonObject? = withContext(Dispatchers.IO) {
     val client = site.proxiedOkHttpClient.okHttpClient().newBuilder().callTimeout(45, TimeUnit.SECONDS).build()
     val primary = url.toHttpUrl()
